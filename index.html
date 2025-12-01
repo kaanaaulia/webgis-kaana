@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+
+    <!-- Leaflet & Plugins -->
+    <link rel="stylesheet" href="css/leaflet.css">
+    <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+    <link rel="stylesheet" href="css/qgis2web.css">
+    <link rel="stylesheet" href="css/fontawesome-all.min.css">
+    <link rel="stylesheet" href="css/leaflet-measure.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css" />
+
+    <style>
+        html, body {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+            font-family: Arial, sans-serif;
+        }
+
+        header {
+            background: linear-gradient(90deg, #225ea8, #1d91c0);
+            color: white;
+            text-align: center;
+            padding: 10px;
+            font-size: 22px;
+            font-weight: bold;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+        }
+
+        #map {
+            width: 100%;
+            height: calc(100% - 60px);
+        }
+
+        #coordinate-box {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background: white;
+            padding: 6px 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            box-shadow: 0 0 6px rgba(0,0,0,0.3);
+            z-index: 9999;
+            border: 1px solid #bbb;
+        }
+
+        /* Basemap Switcher */
+        #basemapBox {
+            position: absolute;
+            top: 80px;
+            right: 10px;
+            background: white;
+            padding: 8px;
+            border-radius: 6px;
+            box-shadow: 0 0 5px rgba(0,0,0,0.3);
+            z-index: 9999;
+        }
+
+        #basemapBox select {
+            padding: 4px;
+            font-size: 14px;
+        }
+
+    </style>
+
+    <title>Latihan WebGIS Kaana</title>
+</head>
+
+<body>
+    <header>SEBARAN RUMAH SAKIT KOTA TANGERANG</header>
+
+    <div id="map"></div>
+    <div id="coordinate-box">Lat: -, Lng: -</div>
+
+    <!-- Basemap Switcher -->
+    <div id="basemapBox">
+        <label><b>Basemap:</b></label>
+        <select id="basemapSelect">
+            <option value="osm">OpenStreetMap</option>
+            <option value="toner">Toner (BW)</option>
+            <option value="satellite">Esri Satellite</option>
+        </select>
+    </div>
+
+    <!-- Scripts -->
+    <script src="js/qgis2web_expressions.js"></script>
+    <script src="js/leaflet.js"></script>
+    <script src="js/L.Control.Layers.Tree.min.js"></script>
+    <script src="js/multi-style-layer.js"></script>
+    <script src="js/leaflet.rotatedMarker.js"></script>
+    <script src="js/leaflet.pattern.js"></script>
+    <script src="js/leaflet-hash.js"></script>
+    <script src="js/Autolinker.min.js"></script>
+    <script src="js/rbush.min.js"></script>
+    <script src="js/labelgun.min.js"></script>
+    <script src="js/labels.js"></script>
+    <script src="js/leaflet-measure.js"></script>
+    <script src="data/Kota_Tangerang_Kelurahan_1.js"></script>
+    <script src="data/Data_Rumah_Sakit_2.js"></script>
+    <script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
+
+    <script>
+    var map = L.map('map', {
+        zoomControl: true,
+        maxZoom: 28,
+        minZoom: 1
+    }).fitBounds([[-6.26418,106.54824],[-6.09043,106.93091]]);
+
+    var hash = new L.Hash(map);
+
+    // Basemaps
+    var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {opacity: 0.8}).addTo(map);
+    var toner = L.tileLayer('https://stamen-tiles.a.ssl.fastly.net/toner/{z}/{x}/{y}.png');
+    var satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}');
+
+    document.getElementById('basemapSelect').addEventListener('change', function(){
+        map.removeLayer(osm);
+        map.removeLayer(toner);
+        map.removeLayer(satellite);
+
+        if(this.value === 'osm') osm.addTo(map);
+        if(this.value === 'toner') toner.addTo(map);
+        if(this.value === 'satellite') satellite.addTo(map);
+    });
+
+    // Measure tool
+    var measureControl = new L.Control.Measure({
+        position: 'topleft',
+        primaryLengthUnit: 'meters',
+        secondaryLengthUnit: 'kilometers',
+        primaryAreaUnit: 'sqmeters',
+        secondaryAreaUnit: 'hectares'
+    }).addTo(map);
+    document.getElementsByClassName('leaflet-control-measure-toggle')[0].className += ' fas fa-ruler';
+
+    // Layers
+    function pop_Kota(feature, layer) {
+        layer.bindPopup('<b>' + (feature.properties['kelurahan'] || '') + '</b>');
+    }
+
+    function pop_RS(feature, layer) {
+        layer.bindPopup('<b>Rumah Sakit:</b> ' + (feature.properties['NAMA RUMAH'] || '') + '<br><b>Pasien:</b> ' + (feature.properties['JML PASIEN'] || ''));
+    }
+
+    var kelurahan = new L.geoJson.multiStyle(json_Kota_Tangerang_Kelurahan_1, {
+        onEachFeature: pop_Kota,
+        styles: [
+            function(){ return {color:'#000', weight:1, fillOpacity:0}; },
+            function(){ return {fillColor:'#3182bd', fillOpacity:0.1}; }
+        ]
+    }).addTo(map);
+
+    var rs = L.geoJson(json_Data_Rumah_Sakit_2, {
+        onEachFeature: pop_RS,
+        pointToLayer: function(feature, latlng){
+            return L.circleMarker(latlng, {
+                radius: 7,
+                color: "#dc143c",
+                fillColor: "#ff4757",
+                fillOpacity: 1,
+                weight: 2
+            });
+        }
+    }).addTo(map);
+
+    // Layer Tree
+    var overlaysTree = [
+        {label: "Rumah Sakit", layer: rs},
+        {label: "Kelurahan", layer: kelurahan}
+    ];
+
+    L.control.layers.tree(null, overlaysTree, {collapsed:false}).addTo(map);
+
+    // Coordinate Widget
+    map.on('mousemove', function(e){
+        document.getElementById('coordinate-box').innerHTML = `Lat: ${e.latlng.lat.toFixed(5)} , Lng: ${e.latlng.lng.toFixed(5)}`;
+    });
+
+    // SEARCH WIDGET
+    L.Control.geocoder({
+        defaultMarkGeocode: true,
+        placeholder: "Cari lokasi..."
+    }).addTo(map);
+
+    </script>
+    <!-- Legend Widget -->
+    <div id="legendBox" style="position:absolute; bottom:80px; right:10px; background:white; padding:10px; border-radius:6px; box-shadow:0 0 5px rgba(0,0,0,0.3); z-index:9999; font-size:14px;">
+        <b>Legenda:</b><br>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#ff4757;border-radius:50%;margin-right:6px;border:2px solid #dc143c;"></span>Rumah Sakit</div>
+        <div><span style="display:inline-block;width:12px;height:12px;background:#3182bd;opacity:0.4;margin-right:6px;border:1px solid #000;"></span>Kelurahan</div>
+    </div>
+
+    <!-- Minimap -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-minimap/dist/Control.MiniMap.min.css" />
+    <script src="https://unpkg.com/leaflet-minimap/dist/Control.MiniMap.min.js"></script>
+
+    <script>
+    // MiniMap widget
+    var miniMapLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+    var miniMap = new L.Control.MiniMap(miniMapLayer, {
+        toggleDisplay: true,
+        minimized: false,
+        position: 'bottomleft'
+    }).addTo(map);
+
+    // Zoom Home widget
+    var zoomHome = L.Control.extend({
+        options: { position: 'topleft' },
+        onAdd: function (map) {
+            var container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+            var link = L.DomUtil.create('a', '', container);
+            link.innerHTML = '<i class="fas fa-home"></i>';
+            link.href = '#';
+            link.style.fontSize = '18px';
+            link.style.padding = '6px';
+            link.onclick = function(){ map.setView([-6.1773,106.7396], 12); };
+            return container;
+        }
+    });
+    map.addControl(new zoomHome());
+    </script>
+
+    <!-- Opacity Slider Widget -->
+    <div id="opacityBox" style="position:absolute; top:140px; right:10px; background:white; padding:10px; border-radius:6px; box-shadow:0 0 5px rgba(0,0,0,0.35); z-index:9999; font-size:14px; width:150px;">
+        <b>Opacity:</b>
+        <input id="opacitySlider" type="range" min="0" max="100" value="100" style="width:100%;">
+    </div>
+
+    <!-- Dark Mode Toggle -->
+    <div id="darkModeBox" style="position:absolute; top:200px; right:10px; background:white; padding:10px; border-radius:6px; box-shadow:0 0 5px rgba(0,0,0,0.35); z-index:9999; font-size:14px;">
+        <label><input type="checkbox" id="darkToggle"> Dark Mode</label>
+    </div>
+
+    <style>
+        /* Dark mode styling */
+        .dark-mode body {
+            filter: invert(90%) hue-rotate(180deg);
+        }
+        .dark-mode img,
+        .dark-mode .leaflet-tile,
+        .dark-mode .leaflet-marker-icon {
+            filter: invert(90%) hue-rotate(180deg);
+        }
+
+        /* Pulsing marker */
+        .pulsing-marker {
+            width: 12px;
+            height: 12px;
+            background: rgba(255,71,87,1);
+            border-radius: 50%;
+            box-shadow: 0 0 15px rgba(255,71,87,0.8);
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.6); opacity: 0.4; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+    </style>
+
+    <!-- Animated Popup Script -->
+    <style>
+        .leaflet-popup-content-wrapper {
+            transition: transform 0.2s ease-in-out;
+            transform: scale(0.8);
+        }
+        .leaflet-popup-content-wrapper.leaflet-popup-content-wrapper-open {
+            transform: scale(1);
+        }
+    </style>
+
+    <script>
+    // Opacity slider logic
+    var opacitySlider = document.getElementById('opacitySlider');
+    opacitySlider.addEventListener('input', function() {
+        var v = opacitySlider.value / 100;
+        kelurahan.setStyle({ fillOpacity: v, opacity: v });
+        rs.setStyle({ fillOpacity: v, opacity: v });
+    });
+
+    // Dark Mode
+    document.getElementById('darkToggle').addEventListener('change', function() {
+        if (this.checked) {
+            document.documentElement.classList.add('dark-mode');
+        } else {
+            document.documentElement.classList.remove('dark-mode');
+        }
+    });
+
+    // Pulsing markers
+    rs.eachLayer(function(layer) {
+        var pulsingIcon = L.divIcon({
+            className: 'pulsing-marker'
+        });
+        layer.setIcon(pulsingIcon);
+    });
+
+    // Animated Popup
+    map.on('popupopen', function(e) {
+        var popup = e.popup._wrapper;
+        popup.classList.add('leaflet-popup-content-wrapper-open');
+    });
+    map.on('popupclose', function(e) {
+        var popup = e.popup._wrapper;
+        popup.classList.remove('leaflet-popup-content-wrapper-open');
+    });
+    </script>
+
+</body>
+</html>
